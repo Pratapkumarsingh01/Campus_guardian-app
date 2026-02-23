@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: campusguardianx_mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+    networks:
+      - campusguardianx_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: campusguardianx_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - campusguardianx_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: campusguardianx_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./ml:/app/ml
+      - ./media:/app/media
+    environment:
+      - MONGODB_URI=mongodb://admin:admin123@mongodb:27017/campusguardianx?authSource=admin
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    env_file:
+      - .env
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - campusguardianx_network
+
+  celery:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.celery
+    container_name: campusguardianx_celery
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+      - ./ml:/app/ml
+      - ./media:/app/media
+    environment:
+      - MONGODB_URI=mongodb://admin:admin123@mongodb:27017/campusguardianx?authSource=admin
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    env_file:
+      - .env
+    depends_on:
+      - mongodb
+      - redis
+      - backend
+    networks:
+      - campusguardianx_network
+
+  nginx:
+    image: nginx:alpine
+    container_name: campusguardianx_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./media:/usr/share/nginx/html/media:ro
+    depends_on:
+      - backend
+    networks:
+      - campusguardianx_network
+
+volumes:
+  mongodb_data:
+  redis_data:
+
+networks:
+  campusguardianx_network:
+    driver: bridge
+
